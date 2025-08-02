@@ -19,6 +19,9 @@ OPT=-O0
 # Encode make rules for .h dependencies
 DEPFLAGS=-MP -MD
 
+# Link to libraries
+LINKFLAGS=-lncurses
+
 # Extra flags (https://gcc.gnu.org/onlinedocs/gcc/Option-Summary.html)
 CFLAGS=-Wall -Wextra -g $(foreach D,$(INCDIRS),-I$(D)) $(OPT) $(DEPFLAGS)
 
@@ -37,7 +40,7 @@ debug: $(BUILD)/$(BINARY)
 	gdb ./$^
 
 $(BUILD)/$(BINARY): $(OBJECTS)
-	$(CC) -o $@ $^
+	$(CC) -o $@ $^ $(LINKFLAGS) 
 
 %.o:%.c
 	$(CC) $(CFLAGS) -c -o $@ $<
