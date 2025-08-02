@@ -1,10 +1,6 @@
 #include <stdlib.h>
-#include <errno.h>
 #include <ncurses.h>
 #include <stdbool.h>
-#include <signal.h>
-#include <stdio.h>
-#include <stdatomic.h>
 #include <string.h>
 
 #ifndef MIN
@@ -14,6 +10,10 @@
 #define MAX_CHARS_LINE 128
 #define MAX_LINES 4096
 #define INFO_LINE_OFFSET 1
+
+#define KEY_SIGINT 3
+#define KEY_ESC 27
+#define KEY_ENT 10
 
 typedef enum {
 	MODE_NORMAL,
@@ -27,7 +27,7 @@ struct Position {
 	int col;
 };
 
-_Atomic(bool) quit = false;
+bool quit = false;
 
 char **lines;
 int ch = 0;
@@ -61,7 +61,7 @@ void mode_normal(void) {
 		}
 		break;
 	case 'Q': // QUIT
-		atomic_store(&quit, true);
+		quit = true;
 		break;
 	case '0':
 		cursor.col = 0;
@@ -98,9 +98,9 @@ void mode_insert(void) {
 	} else if (ch == KEY_BACKSPACE && cursor.col > 0) {
 		cursor.col -= 1;
 		lines[cursor.row][cursor.col] = '\0';
-	} else if (ch == 27) {
+	} else if (ch == KEY_ESC) {
 		mode = MODE_NORMAL;
-	} else if (ch == 10) {
+	} else if (ch == KEY_ENT || ch == KEY_ENTER) {
 		if (cursor.row >= MAX_LINES) {
 			return;
 		}
@@ -120,40 +120,13 @@ void (*mode_vtable[])(void) = {
 	mode_insert,
 };
 
-void signal_handler(int signum) {
-	// Save?
-	switch (signum) {
-	case SIGINT:
-	case SIGTERM:
-		atomic_store(&quit, true);
-		break;
-	}
-}
-
 int main(void) {
-	// Handle signals
-	struct sigaction sa = {0};
-
-	sa.sa_handler = signal_handler;
-	sigemptyset(&sa.sa_mask);
-	sa.sa_flags = 0;
-
-	if (sigaction(SIGINT, &sa, NULL) == -1) {
-		fprintf(stderr, "[%d] error %d: failed to register action\n", __LINE__, errno);
-		return 0;
-	}
-
-	if (sigaction(SIGTERM, &sa, NULL) == -1) {
-		fprintf(stderr, "[%d] error %d: failed to register action\n", __LINE__, errno);
-		return 0;
-	}
 
 	// Initialize
 	initscr();
-	cbreak();
+	raw();
 	keypad(stdscr, true);
 	noecho();
-	nodelay(stdscr, true);
 
     lines = (char **)malloc(MAX_LINES * sizeof(char *));
 	for (int i = 0; i < MAX_LINES; ++i) {
@@ -167,13 +140,11 @@ int main(void) {
 	printw("\nCOLUMNS: %d    LINES: %d\n", COLS, LINES);
 	move(cursor.row, cursor.col);
 
-	bool quit_local = false;
-	while(!quit_local) {
+	while(!quit) {
 		ch = getch();
 
-		if (ch == ERR) {
-			quit_local = atomic_load(&quit);
-			continue;
+		if (ch == KEY_SIGINT) {
+			break;
 		}
 
 		mode_vtable[mode]();
@@ -195,8 +166,6 @@ int main(void) {
 		// RESET CURSOR
 		move(cursor.row, cursor.col);
 		refresh();
-
-		quit_local = atomic_load(&quit);
 	}
 
 	// CLEANUP
